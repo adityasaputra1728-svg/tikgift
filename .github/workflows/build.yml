@@ -1,0 +1,124 @@
+name: Build TikTok Gift mod (Fabric)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.8.2"
+
+      - name: Susun proyek Fabric
+        run: |
+          mkdir -p proj/src/main/java/tikgift proj/src/main/resources
+          cp TikGiftMod.java proj/src/main/java/tikgift/TikGiftMod.java
+
+          cat > proj/settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          rootProject.name = 'tikgift'
+          EOF
+
+          cat > proj/gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2G
+          org.gradle.parallel=true
+          minecraft_version=26.4
+          loader_version=0.20.1
+          loom_version=1.19.7
+          fabric_api_version=0.169.3+26.4
+          mod_version=1.0.0
+          maven_group=tikgift
+          archives_base_name=tikgift
+          EOF
+
+          cat > proj/build.gradle <<'EOF'
+          plugins {
+              id 'net.fabricmc.fabric-loom' version "${loom_version}"
+          }
+
+          version = project.mod_version
+          group = project.maven_group
+
+          base {
+              archivesName = project.archives_base_name
+          }
+
+          dependencies {
+              minecraft "com.mojang:minecraft:${project.minecraft_version}"
+              implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+              implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+          }
+
+          processResources {
+              inputs.property "version", project.version
+              filesMatching("fabric.mod.json") {
+                  expand "version": inputs.properties.version
+              }
+          }
+
+          tasks.withType(JavaCompile).configureEach {
+              options.release = 25
+          }
+
+          java {
+              withSourcesJar()
+          }
+          EOF
+
+          cat > proj/src/main/resources/fabric.mod.json <<'EOF'
+          {
+            "schemaVersion": 1,
+            "id": "tikgift",
+            "version": "${version}",
+            "name": "TikTok Gift",
+            "description": "Gift TikTok LIVE memicu efek di Minecraft.",
+            "authors": [],
+            "environment": "*",
+            "entrypoints": {
+              "main": ["tikgift.TikGiftMod"]
+            },
+            "depends": {
+              "fabricloader": ">=0.20.1",
+              "minecraft": ">=26.4",
+              "java": ">=25",
+              "fabric-api": "*"
+            }
+          }
+          EOF
+
+          echo "--- isi proyek ---"
+          find proj -type f | sort
+
+      - name: Build
+        working-directory: proj
+        run: gradle build --no-daemon
+
+      - name: Terbitkan file jar sebagai Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          JAR=$(ls proj/build/libs/*.jar | grep -v -e sources | head -n1)
+          echo "File mod: $JAR"
+          gh release create "build-${{ github.run_number }}" "$JAR" \
+            --title "TikTok Gift (Fabric) - build ${{ github.run_number }}" \
+            --notes "Unduh file .jar di bawah, taruh di folder mods bersama Fabric API."
